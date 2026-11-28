@@ -1,8 +1,8 @@
 import type { Bill, BillCategory } from '@shared/types'
-import { isNothingToPay } from '@shared/bill'
+import { amountLeft, isNothingToPay } from '@shared/bill'
 import type { TicketGroupId } from './tickets'
 
-export { isNothingToPay }
+export { amountLeft, isNothingToPay }
 
 export type BillGroupId = 'due' | BillCategory | 'auto' | 'paid'
 export type GroupId = BillGroupId | TicketGroupId
@@ -102,7 +102,7 @@ export function payable(bills: Bill[]): Bill[] {
 }
 
 export function payableTotal(bills: Bill[]): number {
-  return payable(bills).reduce((s, b) => s + (b.amount ?? 0), 0)
+  return payable(bills).reduce((s, b) => s + (amountLeft(b) ?? 0), 0)
 }
 
 export function formatTotal(n: number): string {

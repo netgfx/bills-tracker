@@ -10,6 +10,7 @@ function subscribe<T>(channel: string, cb: (v: T) => void) {
 const api: BillsApi = {
   getSnapshot: () => ipcRenderer.invoke('snapshot'),
   setPaid: (id, paid) => ipcRenderer.invoke('bill:setPaid', id, paid),
+  updateBill: (id, edit) => ipcRenderer.invoke('bill:update', id, edit),
   deleteBill: (id) => ipcRenderer.invoke('bill:delete', id),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   scanNow: () => ipcRenderer.invoke('scan:now'),

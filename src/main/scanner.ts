@@ -457,9 +457,12 @@ export function mergeResults(out: ScanOutput, autoPaid: boolean) {
       }
       // A newer email for the same bill (reminder or correction) fills gaps and wins on changed amounts.
       const newer = !dup.emailDate || !x.emailDate || Date.parse(x.emailDate) >= Date.parse(dup.emailDate)
+      const amount = newer && candidate.amount != null ? candidate.amount : (dup.amount ?? candidate.amount)
       Object.assign(dup, {
         gmailMessageIds: [...dup.gmailMessageIds, x.messageId],
-        amount: newer && candidate.amount != null ? candidate.amount : (dup.amount ?? candidate.amount),
+        amount,
+        // A newer email with a different amount most likely already counts the partial payment, so don't subtract it twice.
+        paidAmount: amount === dup.amount ? dup.paidAmount : null,
         dueDate: dup.dueDate ?? candidate.dueDate,
         rfCode: dup.rfCode ?? candidate.rfCode,
         paymentCode: dup.paymentCode ?? candidate.paymentCode,
@@ -486,6 +489,7 @@ export function mergeResults(out: ScanOutput, autoPaid: boolean) {
       status: 'unpaid',
       paidAt: null,
       paidSource: null,
+      paidAmount: null,
       emailSubject: x.emailSubject,
       emailDate: x.emailDate,
       gmailThreadId: x.threadId,

@@ -1,20 +1,29 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, Archive, Check, Copy, ExternalLink, Flame, Lightbulb, Mail, MoreHorizontal, Repeat, Smartphone, Trash2, Undo2, Receipt } from 'lucide-react'
+import { AlertTriangle, Archive, Check, Coins, Copy, ExternalLink, Flame, Lightbulb, Mail, MoreHorizontal, Repeat, Smartphone, Tag, Trash2, Undo2, Receipt } from 'lucide-react'
 import type { Bill, BillCategory } from '@shared/types'
 import { isValidRf, looksLikeRf } from '@shared/rf'
 import { gmailEmailUrl } from '@shared/bill'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
   amountForClipboard,
+  amountLeft,
   duePhrase,
   formatAmount,
   isNothingToPay,
@@ -110,14 +119,82 @@ function StubCode({ label, code, copied, onCopy }: { label: string; code: string
   )
 }
 
+/** Records how much of the bill is paid so far. The bill stays in To pay until it's paid in full. */
+function PaymentDialog({ bill, open, onOpenChange }: { bill: Bill; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [error, setError] = useState<string | null>(null)
+
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    // Greek amounts are written 1.234,56; also accept 1234.56.
+    const raw = String(new FormData(e.currentTarget).get('paid') ?? '').trim().replace(/\s/g, '')
+    const text = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw
+    const value = text === '' ? null : Number(text)
+    if (value != null && (!Number.isFinite(value) || value < 0)) return setError('Enter an amount like 42,10')
+    const updated = await window.bills.updateBill(bill.id, { paidAmount: value })
+    onOpenChange(false)
+    toast.success(
+      updated.status === 'paid'
+        ? `${bill.vendor} marked as paid`
+        : value
+          ? `${formatAmount({ amount: amountLeft(updated), currency: bill.currency })} left to pay`
+          : 'Payment cleared',
+    )
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setError(null)
+        onOpenChange(o)
+      }}
+    >
+      <DialogContent className="sm:max-w-sm">
+        <form onSubmit={(e) => void save(e)} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>Record a payment</DialogTitle>
+            <DialogDescription>
+              {bill.vendor}, {formatAmount(bill)} in total. Leave empty to clear it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor={`paid-${bill.id}`}>Paid so far</Label>
+            <Input
+              id={`paid-${bill.id}`}
+              name="paid"
+              inputMode="decimal"
+              autoComplete="off"
+              autoFocus
+              defaultValue={bill.paidAmount != null ? amountForClipboard(bill.paidAmount) : ''}
+              aria-invalid={error != null}
+              aria-describedby={error ? `paid-${bill.id}-error` : undefined}
+            />
+            {error && (
+              <p id={`paid-${bill.id}-error`} className="text-[13px] text-overdue">
+                {error}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="submit">Save</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function BillStub({ bill }: { bill: Bill }) {
   const { setPaid, removeBill, leaving } = useApp()
   const { copied, copy } = useCopy()
+  const [paying, setPaying] = useState(false)
   const cat = CATEGORY[bill.category]
   const urgency = bill.status === 'paid' ? 'undated' : urgencyOf(bill)
   const u = URGENCY_STYLE[urgency]
   const paid = bill.status === 'paid'
   const nothing = isNothingToPay(bill)
+  const left = amountLeft(bill)
+  const partlyPaid = !paid && !!bill.paidAmount && left !== bill.amount
   const Icon = cat.icon
   const emailUrl = gmailEmailUrl(bill)
   // Older scans sometimes put the customer code in the account field too; show it once.
@@ -135,7 +212,7 @@ export function BillStub({ bill }: { bill: Bill }) {
 
   return (
     <article
-      aria-label={`${bill.vendor}, ${formatAmount(bill)}, ${duePhrase(bill)}`}
+      aria-label={`${bill.vendor}, ${formatAmount({ amount: left, currency: bill.currency })}${partlyPaid ? ' left' : ''}, ${duePhrase(bill)}`}
       className={cn(
         'group/stub relative grid grid-cols-[1fr_17rem] overflow-visible rounded-lg border border-rule bg-slip',
         leaving.has(bill.id) && 'tearing',
@@ -183,6 +260,29 @@ export function BillStub({ bill }: { bill: Bill }) {
                 </DropdownMenuItem>
               )}
               {(emailUrl || bill.paymentUrl) && <DropdownMenuSeparator />}
+              {!paid && !nothing && bill.amount != null && (
+                <DropdownMenuItem onSelect={() => setPaying(true)}>
+                  <Coins /> Record a payment…
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Tag /> Category
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={bill.category}
+                    onValueChange={(v) => void window.bills.updateBill(bill.id, { category: v as BillCategory })}
+                  >
+                    {(Object.keys(CATEGORY) as BillCategory[]).map((c) => (
+                      <DropdownMenuRadioItem key={c} value={c}>
+                        {CATEGORY[c].label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={async () => {
@@ -194,23 +294,31 @@ export function BillStub({ bill }: { bill: Bill }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <PaymentDialog bill={bill} open={paying} onOpenChange={setPaying} />
         </header>
 
         <div className="flex items-end justify-between gap-4">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                disabled={bill.amount == null}
-                onClick={() => bill.amount != null && void copy('amount', amountForClipboard(bill.amount), 'Amount')}
-                className="relative -ml-1.5 rounded-md px-1.5 py-0.5 text-left text-[28px] font-semibold leading-none tracking-tight transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-xl disabled:font-medium disabled:text-ink-muted"
-              >
-                {formatAmount(bill)}
-                {copied === 'amount' && <Stamp />}
-              </button>
-            </TooltipTrigger>
-            {bill.amount != null && <TooltipContent>Click to copy the amount</TooltipContent>}
-          </Tooltip>
+          <div className="min-w-0">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  disabled={left == null}
+                  onClick={() => left != null && void copy('amount', amountForClipboard(left), 'Amount')}
+                  className="relative -ml-1.5 rounded-md px-1.5 py-0.5 text-left text-[28px] font-semibold leading-none tracking-tight transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-xl disabled:font-medium disabled:text-ink-muted"
+                >
+                  {formatAmount({ amount: left, currency: bill.currency })}
+                  {copied === 'amount' && <Stamp />}
+                </button>
+              </TooltipTrigger>
+              {left != null && <TooltipContent>Click to copy the amount</TooltipContent>}
+            </Tooltip>
+            {partlyPaid && (
+              <p className="mt-1 text-[13px] text-ink-muted">
+                left of {formatAmount(bill)}, {formatAmount({ amount: bill.paidAmount, currency: bill.currency })} paid
+              </p>
+            )}
+          </div>
           <div className="text-right">
             <p className={cn('rounded px-1.5 text-[13px] font-semibold', !paid && u.text, !paid && u.wash)}>
               {!paid

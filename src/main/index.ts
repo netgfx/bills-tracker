@@ -10,8 +10,8 @@ import { checkForUpdate } from './updater.ts'
 import { notify, setDefaultNotificationClick } from './notify.ts'
 import { startReminders } from './reminders.ts'
 import { imageDataUrl, removeTicketFiles, ticketFilePath } from './ticketFiles.ts'
-import type { AppSnapshot, Bill, ScanRecord, Settings, Ticket, TicketLink } from '../shared/types.ts'
-import { isNothingToPay, safeHttpsUrl, safePaymentUrl } from '../shared/bill.ts'
+import type { AppSnapshot, Bill, BillEdit, ScanRecord, Settings, Ticket, TicketLink } from '../shared/types.ts'
+import { amountLeft, applyBillEdit, isNothingToPay, safeHttpsUrl, safePaymentUrl } from '../shared/bill.ts'
 
 // Dev only: keep test runs away from the installed app's data.
 if (!app.isPackaged && process.env.BILLS_DEV_USER_DATA) app.setPath('userData', process.env.BILLS_DEV_USER_DATA)
@@ -201,7 +201,7 @@ function notifyAfterScan(rec: ScanRecord) {
   }
   const soon = dueSoon(db.bills(), db.settings().notifyDaysBefore)
   if (soon.length && rec.trigger !== 'manual') {
-    const total = soon.reduce((s, b) => s + (b.amount ?? 0), 0)
+    const total = soon.reduce((s, b) => s + (amountLeft(b) ?? 0), 0)
     notify(
       soon.length === 1 ? `${soon[0].vendor} is due soon` : `${soon.length} bills due soon`,
       `€${total.toFixed(2)} to pay in the next ${db.settings().notifyDaysBefore} days.`,
@@ -277,7 +277,18 @@ function registerIpc() {
     bill.status = paid ? 'paid' : 'unpaid'
     bill.paidAt = paid ? new Date().toISOString() : null
     bill.paidSource = paid ? 'user' : null
+    // Back to unpaid after paying in full: start from the total again. A partial payment is kept.
+    if (!paid && amountLeft(bill) === 0) bill.paidAmount = null
     bill.updatedAt = new Date().toISOString()
+    db.upsertBill(bill)
+    broadcast()
+    return bill
+  })
+
+  handle('bill:update', (_e, id: string, edit: BillEdit) => {
+    const bill = db.bills().find((b) => b.id === id)
+    if (!bill || !edit || typeof edit !== 'object') throw new Error('Bill not found')
+    applyBillEdit(bill, edit, new Date().toISOString())
     db.upsertBill(bill)
     broadcast()
     return bill
