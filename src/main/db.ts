@@ -39,6 +39,7 @@ function upgradeBill(b: Bill): Bill {
     ...splitPaymentCodes(b.rfCode, b.paymentCode),
     customerCode: b.customerCode ?? null,
     paymentUrl: b.paymentUrl ?? null,
+    paidAmount: b.paidAmount ?? null,
   }
 }
 

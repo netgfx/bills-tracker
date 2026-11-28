@@ -4,6 +4,11 @@ All notable changes to Bills Tracker are recorded here. The format is based on [
 
 ## Unreleased
 
+### Added
+
+- **Record a payment** on a partly paid bill, from the bill's ⋯ menu. The card shows what's left to pay, and totals and reminders count only that. Paying the rest marks the bill as paid.
+- **Change a bill's category** from the bill's ⋯ menu. Later scans keep your choice.
+
 ## 1.6.0 - 2026-11-17
 
 ### Added

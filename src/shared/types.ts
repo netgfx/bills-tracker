@@ -29,6 +29,8 @@ export interface Bill {
    * 'auto' when a zero/credit statement was replaced by a newer one for the same account.
    */
   paidSource: 'user' | 'email' | 'auto' | null
+  /** Paid so far, recorded in the app for a partly paid bill. `amount` stays the bill's total. */
+  paidAmount: number | null
   emailSubject: string
   emailDate: string | null
   gmailMessageIds: string[]
@@ -37,6 +39,12 @@ export interface Bill {
   notes: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** What the user can change on a bill from the app. */
+export interface BillEdit {
+  paidAmount?: number | null
+  category?: BillCategory
 }
 
 export type TicketKind = 'theater' | 'cinema' | 'event' | 'hotel' | 'other'
@@ -183,6 +191,7 @@ export interface AppSnapshot {
 export interface BillsApi {
   getSnapshot(): Promise<AppSnapshot>
   setPaid(id: string, paid: boolean): Promise<Bill>
+  updateBill(id: string, edit: BillEdit): Promise<Bill>
   deleteBill(id: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   scanNow(): Promise<ScanRecord | null>
